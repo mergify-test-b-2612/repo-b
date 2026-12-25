@@ -1,0 +1,29 @@
+name: oidc-h1
+on:
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  exchange:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exchange OIDC token (masked)
+        run: |
+          python3 - <<'PY'
+          import os, json, hashlib, urllib.request, urllib.parse, urllib.error
+          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=" + urllib.parse.quote("https://api.mergify.com")
+          req = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+          id_token = json.load(urllib.request.urlopen(req))["value"]
+          print(f"::add-mask::{id_token}")
+          body = json.dumps({"id_token": id_token}).encode()
+          req2 = urllib.request.Request("https://api.mergify.com/v1/ci/oidc/exchange", data=body, headers={"Content-Type": "application/json", "User-Agent": "curl/8.5.0"})
+          try:
+              with urllib.request.urlopen(req2) as r:
+                  data = json.load(r); tok = data.get("token", "")
+                  print(f"::add-mask::{tok}")
+                  print(f"RESULT status={r.status} expires_in={data.get('expires_in')} token_len={len(tok)} token_sha8={hashlib.sha256(tok.encode()).hexdigest()[:8]}")
+          except urllib.error.HTTPError as e:
+              raw = e.read().decode(errors="replace")
+              print(f"RESULT status={e.code} body={raw[:500]!r}")
+          PY
